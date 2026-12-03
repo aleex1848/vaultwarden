@@ -268,7 +268,9 @@ async fn post_events_collect(data: Json<Vec<EventCollection>>, headers: Headers,
                 // user can actually access it instead of trusting the provided cipher uuid.
                 if let Some(cipher_uuid) = &event.cipher_id
                     && let Some(cipher) = Cipher::find_by_uuid(cipher_uuid, &conn).await
-                    && cipher.is_accessible_to_user(&headers.user.uuid, CipherAccessScope::User, &conn).await
+                    // Events may originate from either the user's vault or an authorized admin report.
+                    && (cipher.is_accessible_to_user(&headers.user.uuid, CipherAccessScope::User, &conn).await
+                        || cipher.is_accessible_to_user(&headers.user.uuid, CipherAccessScope::OrganizationAdmin, &conn).await)
                     && let Some(org_id) = cipher.organization_uuid
                 {
                     log_event_impl(
@@ -397,10 +399,7 @@ async fn log_event_impl(
 /// owner is a confirmed member of. `ip` is `None` when no request caused it, like the purge of expired Sends.
 /// Upstream: https://github.com/bitwarden/server/blob/9c109b6b4/src/Core/Dirt/Services/Implementations/EventService.cs#L714
 pub async fn log_send_event(event_type: EventType, send: &Send, device_type: i32, ip: Option<&IpAddr>, conn: &DbConn) {
-    // Upstream only logs the events of Sends owned by a user
-    let Some(owner) = &send.user_uuid else {
-        return;
-    };
+    let owner = &send.user_uuid;
     if !CONFIG.org_events_enabled() {
         return;
     }
