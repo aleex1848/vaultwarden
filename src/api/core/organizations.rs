@@ -17,6 +17,7 @@ use crate::{
         ManageUsersHeaders, ManagerHeaders, ManagerHeadersLoose, OrgMemberHeaders, OwnerHeaders, decode_invite,
         member_may,
     },
+    crypto::{rsa_private_key, rsa_spki_der},
     db::{
         DbConn,
         models::{
@@ -1018,7 +1019,6 @@ async fn get_org_details_impl(
     let mut cipher_sync_data = CipherSyncData::new(user_id, CipherSyncType::Organization, conn).await;
     // Every cipher of the organization is listed, so list every collection of them too. The My Items ones are
     // sorted out below.
-    cipher_sync_data.cipher_collections = HashMap::new();
     for (cipher_id, collection_id) in Cipher::get_collections_with_cipher_by_organization(org_id, conn).await {
         cipher_sync_data.cipher_collections.entry(cipher_id).or_default().push(collection_id);
     }
@@ -3668,8 +3668,8 @@ async fn get_organization_public_key(org_id: OrganizationId, headers: Headers, c
 /// so it is made once and its private half dropped.
 async fn fake_sso_org_public_key() -> ApiResult<String> {
     static PUBLIC_KEY: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
-        let der = openssl::rsa::Rsa::generate(2048).and_then(|rsa| rsa.public_key_to_der()).ok()?;
-        Some(data_encoding::BASE64.encode(&der))
+        let rsa_key = rsa_private_key().ok()?;
+        Some(data_encoding::BASE64.encode(rsa_spki_der(&rsa_key).ok()?.as_bytes()))
     });
 
     let Ok(Some(public_key)) = tokio::task::spawn_blocking(|| PUBLIC_KEY.clone()).await else {
